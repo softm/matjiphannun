@@ -1,0 +1,16 @@
+name: Verify share integration
+on:
+  push:
+    branches: [verify/share-inventory-046]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo BEGIN
+          git ls-files '.github/workflows/*' '*hannun-map*/lock.json' '*hannun-map*/package.json'
+          git grep -nIE 'navigator(\??\.)share|clipboard.{1,8}writeText|onShare:|\.share\(|0\.4\.4[0-5]|hannun-map-web@' -- '*.js' '*.mjs' '*.html' '*.yml' '*.py' '*.json' ':!*data/*' ':!*vendor*/src/*' ':!*node_modules/*' ':!*min.js' | cut -c1-145 | head -85 || true
+          echo END
