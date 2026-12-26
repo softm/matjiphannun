@@ -1,3 +1,4 @@
+import {openLinkActions} from './lib/link-actions-0.4.46.js';
 import {workerTask} from './lib/worker-client.js?v=20261029d';
 import { DEFAULT_PLACE, CATEGORIES, CONTEXTS, escapeHTML, rankPlaces, prettyDistance, formatDateTime, hasValidUrl } from './lib/domain.js?v=20261029d';
 import { readStore, writeStore, exportArchive, importArchive } from './lib/storage.js?v=20261029d';
@@ -283,8 +284,7 @@ function renderDetail(place) {
   };
   $('#share-place').onclick=async()=>{
     const url=new URL(window.location.href);url.searchParams.set('lat',place.lat);url.searchParams.set('lon',place.lon);url.searchParams.set('place',place.id);
-    if(navigator.share)try{await navigator.share({title:place.name,text:'맛집한눈에서 확인한 식당',url:url.href});return;}catch{}
-    try{await navigator.clipboard.writeText(url.href);toast('공유 링크를 복사했습니다.');}catch{toast('브라우저에서 링크 복사를 허용해 주세요.');}
+    openLinkActions(document,{title:place.name,url:url.href});
   };
 }
 function renderSavedLocations() {
