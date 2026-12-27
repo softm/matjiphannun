@@ -59,3 +59,9 @@
 .map-controls > button{flex-shrink:0;min-width:44px;min-height:44px;box-sizing:border-box}
 .map-controls{gap:6px;right:max(8px,env(safe-area-inset-right))}
 }
+
+/* hannun-map-web 0.4.51 · compact navigation · ae0521b916c0b05d338ac2fd3d222d359b23f4e1 */
+#settings-dialog{overscroll-behavior:contain;max-height:calc(100dvh - 32px);overflow-y:auto}
+#settings-dialog .full-action,#settings-dialog .dialog-close{min-height:44px}
+#settings-dialog .full-action{overflow-wrap:anywhere;white-space:normal;gap:6px}
+@media(max-width:360px){#settings-dialog .settings-grid{gap:6px}}
