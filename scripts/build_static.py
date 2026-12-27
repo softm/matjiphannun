@@ -9,7 +9,7 @@ if out.exists():
    if attempt==3:raise
    time.sleep(0.1)
 out.mkdir()
-for name in ['index.html','data-status.html','privacy.html','styles.css','app.js','region-fallback-0.4.56.js','location-help-0.4.55.js','config.js','sw.js','manifest.webmanifest','lib','assets','data']:
+for name in ['shell-update-0.4.57.js','index.html','data-status.html','privacy.html','styles.css','app.js','region-fallback-0.4.56.js','location-help-0.4.55.js','config.js','sw.js','manifest.webmanifest','lib','assets','data']:
  p=root/name
  if p.is_dir():shutil.copytree(p,out/name)
  else:shutil.copy2(p,out/name)
@@ -35,7 +35,11 @@ for item in required+assets:
  target=(out/item.split('?',1)[0].removeprefix('./'))
  if not target.exists():raise FileNotFoundError(f'HTML runtime asset missing: {item}')
  files.append(item)
-digest=hashlib.sha256('\n'.join(files).encode()).hexdigest()[:12]
+revision=hashlib.sha256('\n'.join(files).encode())
+for item in files:
+ target=out/item.split('?',1)[0].removeprefix('./')
+ if target.is_file():revision.update(target.read_bytes())
+digest=revision.hexdigest()[:12]
 sw=(out/'sw.js').read_text(encoding='utf-8')
 sw=re.sub(r"const CACHE='[^']+';",f"const CACHE='matjiphannun-shell-{digest}';",sw,1)
 sw=re.sub(r"const FILES=\[[^;]+;",'const FILES='+json.dumps(files,ensure_ascii=False,separators=(',',':'))+';',sw,1)
