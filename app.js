@@ -1,3 +1,4 @@
+import {createRegionFallback} from './region-fallback-0.4.56.js';
 import {createResultFit} from './lib/explore-0.4.47.js';
 import {openLinkActions} from './lib/link-actions-0.4.46.js';
 import {workerTask} from './lib/worker-client.js?v=20261029d';
@@ -193,14 +194,18 @@ async function loadRestaurants() {
     if (request===state.requestNumber) { setLoader(false);renderResults(); }
   }
 }
-async function setLocation(location,{isCurrent=false,suppressReverse=false}={}) {
+async function setLocation(location,{isCurrent=false,suppressReverse=false,fromRecovery=false}={}) {
+  if(!fromRecovery&& !isCurrent &&location.name!=='공유받은 식당 주변'){
+    restaurantRegion.cancel();
+    restaurantRegion.remember({lat:location.lat,lng:location.lon,name:location.name,zoom:14});
+  }
   cancelRestaurantFit();
   state.location={lat:Number(location.lat),lon:Number(location.lon),name:location.name||'선택한 지역',isCurrent};
   state.locationIsFallback=!isCurrent;
   updateLocationLabel();
   state.map?.center(state.location,mapCoveredHeight());
   placeOriginMarker();
-  writeStore('lastLocation',state.location);
+  if(!fromRecovery)writeStore('lastLocation',state.location);
   await loadRestaurants();
   if (isCurrent&&!suppressReverse) {
     // 위치 공개에 동의한 사용자의 주소 표시 목적, 1회 역지오코딩.
@@ -217,21 +222,35 @@ function getCurrentPosition() {
     navigator.geolocation.getCurrentPosition(p=>resolve(p.coords),reject,{enableHighAccuracy:true,timeout:12000,maximumAge:0});
   });
 }
+let restaurantError,restaurantTask;
+const restaurantRegion=createRegionFallback({
+ site:'matjiphannun',host:$('#map'),
+ read:()=>{const p=state.map?.getCenter(mapCoveredHeight());return p&&{lat:p.lat,lng:p.lon,zoom:state.map.map?.getZoom()}},
+ retry:()=>useCurrentPosition(),help:()=>import('./location-help-0.4.55.js').then(m=>m.showLocationHelp(restaurantError,{retry:()=>useCurrentPosition()})),
+ move(p){
+  if($('#location-dialog').open)$('#location-dialog').close();
+  restaurantTask=setLocation({lat:p.lat,lon:p.lng,name:p.label},{isCurrent:false,suppressReverse:true,fromRecovery:true});
+  state.map?.map?.setZoom(p.zoom);
+ }
+});
 async function useCurrentPosition(silent=false) {
+  const token=restaurantRegion.begin();
+  let coords;
+
   try {
     if (!silent) toast('현재 위치 권한을 확인합니다.');
     setLoader(true,'현재 위치를 확인합니다');
-    const coords=await getCurrentPosition().catch(error=>{if(!silent)void import('./location-help-0.4.55.js').then(({showLocationHelp})=>showLocationHelp(navigator.geolocation?error:{reason:'unsupported'},{retry:()=>useCurrentPosition()})).catch(()=>{});throw error});
+    coords=await getCurrentPosition();
     $('#location-dialog').open&&$('#location-dialog').close();
     await setLocation({lat:coords.latitude,lon:coords.longitude,name:'내 현재 위치'},{isCurrent:true});
-  } catch {
-    if(silent){
-      const prev=readStore('lastLocation');
-      if(prev && Number.isFinite(prev.lat)&&Number.isFinite(prev.lon) && typeof prev.name==='string'){
-        await setLocation(prev,{isCurrent:false,suppressReverse:true});
-      } else await setLocation({...DEFAULT_PLACE},{isCurrent:false,suppressReverse:true});
-      toast('위치 접근을 허용하지 않아 선택·기본 위치에서 검색합니다.');
-    } else { setLoader(false); renderResults(); toast('위치 권한을 허용하거나 지역명을 검색해 주세요.'); }
+  } catch(error) {
+    setLoader(false);
+    if(coords){toast('식당 조회에 실패했습니다.');return;}
+    restaurantError=navigator.geolocation?error:{reason:'unsupported'};
+    const prev=readStore('lastLocation');
+    const manual=prev&&!prev.isCurrent&&prev.name!=='공유받은 식당 주변'&&typeof prev.name==='string';
+    const legacy=manual&&!restaurantRegion.recent()?{lat:prev.lat,lng:prev.lon,zoom:14,label:'최근 탐색 지역 · '+prev.name}:null;
+    if(restaurantRegion.restore(token,legacy))await restaurantTask;
   }
 }
 function toggleFavorite(id) {
