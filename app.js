@@ -1,3 +1,4 @@
+import {createResultFit} from './lib/explore-0.4.47.js';
 import {openLinkActions} from './lib/link-actions-0.4.46.js';
 import {workerTask} from './lib/worker-client.js?v=20261029d';
 import { DEFAULT_PLACE, CATEGORIES, CONTEXTS, escapeHTML, rankPlaces, prettyDistance, formatDateTime, hasValidUrl } from './lib/domain.js?v=20261029d';
@@ -120,6 +121,17 @@ function selectListRow(id){
 }
 function activateListRow(id){if(state.selectedId===id)openDetail(id);else selectListRow(id);}
 let rankingRevision=0;
+let restaurantFit, fitRequested=false;
+function cancelRestaurantFit(){
+  fitRequested=false;
+  restaurantFit?.cancel();
+}
+function filterResults(){
+  cancelRestaurantFit();
+  fitRequested=true;
+  return renderResults();
+}
+for(const type of ['pointerdown','wheel'])$('#map').addEventListener(type,cancelRestaurantFit,{passive:true});
 async function renderResults() {
   if (state.loading) return;
   const revision=++rankingRevision,snapshot=state.places;
@@ -131,6 +143,15 @@ async function renderResults() {
   catch{ranked=rankPlaces(snapshot,origin,options);}
   if(revision!==rankingRevision||snapshot!==state.places||state.loading)return;
   state.ranked=state.favoritesOnly ? ranked.filter(p=>state.favorites[p.id]) : ranked;
+  if(fitRequested && state.map){
+    fitRequested=false;
+    const host=$('#map');
+    restaurantFit??=createResultFit(host,({center,zoom})=>{
+      state.map.map.setZoom(zoom);
+      state.map.center({lat:center.lat,lon:center.lng},mapCoveredHeight());
+    },{minZoom:7,maxZoom:18,get padding(){return Math.min(host.clientWidth/2,90+mapCoveredHeight())}});
+    restaurantFit.request(state.ranked.map(p=>({lat:p.lat,lng:p.lon})));
+  }
   $('#result-count').textContent=`${state.ranked.length}곳`;
   if (state.fetchedAt) apiStatus(`공공 식당 데이터 · 수집 ${formatDateTime(state.fetchedAt)}${state.stale?' · 갱신 지연':''}${state.enrichmentAvailable===false?' · 웹 세부정보 연결 지연':''}`);
   else if (lastKnownError) apiStatus(lastKnownError);
@@ -173,6 +194,7 @@ async function loadRestaurants() {
   }
 }
 async function setLocation(location,{isCurrent=false,suppressReverse=false}={}) {
+  cancelRestaurantFit();
   state.location={lat:Number(location.lat),lon:Number(location.lon),name:location.name||'선택한 지역',isCurrent};
   state.locationIsFallback=!isCurrent;
   updateLocationLabel();
@@ -221,6 +243,7 @@ function toggleFavorite(id) {
   if ($('#detail-dialog').open&&state.selectedId===id) renderDetail(place);
 }
 function openDetail(id, {fromMap=false}={}) {
+  cancelRestaurantFit();
   const place=state.places.find(p=>p.id===id);
   if(!place)return;
   state.selectedId=id;
@@ -343,18 +366,18 @@ function installDetailDrag() {
 function bindEvents(){
   $('#context-chips').addEventListener('click',e=>{
     const btn=e.target.closest('[data-context]');if(!btn)return;
-    state.settings.context=btn.dataset.context;persist();renderChips();renderResults();
+    state.settings.context=btn.dataset.context;persist();renderChips();filterResults();
   });
   $('#category-chips').addEventListener('click',e=>{
     const btn=e.target.closest('[data-category]');if(!btn)return;
-    state.settings.category=btn.dataset.category;persist();renderChips();renderResults();
+    state.settings.category=btn.dataset.category;persist();renderChips();filterResults();
   });
   $('#radius-button').onclick=async()=>{
     const choices=[1000,2400,5000];let index=choices.indexOf(state.settings.radius);index=(index+1)%choices.length;
     state.settings.radius=choices[index];persist();renderChips();await loadRestaurants();
   };
   $('#sort-select').onchange=e=>{state.settings.sort=e.target.value;persist();renderResults()};
-  $('#search-form').onsubmit=e=>{e.preventDefault();state.search=$('#restaurant-search').value.trim();renderResults();if(window.innerWidth<=850)$('#sheet').dataset.level='full'};
+  $('#search-form').onsubmit=e=>{e.preventDefault();state.search=$('#restaurant-search').value.trim();filterResults();if(window.innerWidth<=850)$('#sheet').dataset.level='full'};
   $('#restaurant-search').addEventListener('input',e=>{state.search=e.target.value.trim();renderResults()});
   let scrollSelectionTimer;
   $('#restaurant-list').addEventListener('scroll',()=>{
@@ -372,7 +395,7 @@ function bindEvents(){
     const save=e.target.closest('[data-save]');if(save){e.stopPropagation();toggleFavorite(save.dataset.save);return;}
     const card=e.target.closest('[data-open]');if(card)activateListRow(card.dataset.open);
     if(e.target.closest('#clear-filters')){
-      state.search='';state.favoritesOnly=false;$('#restaurant-search').value='';state.settings.category='all';state.settings.context='balanced';persist();renderChips();renderResults();
+      state.search='';state.favoritesOnly=false;$('#restaurant-search').value='';state.settings.category='all';state.settings.context='balanced';persist();renderChips();filterResults();
     }
     if(e.target.closest('#retry-load'))loadRestaurants();
   });
@@ -418,7 +441,7 @@ function bindEvents(){
   $('#settings-open').onclick=()=>{updateSettingsModal();showDialog('#settings-dialog')};
   $('#settings-footer').onclick=$('#settings-open').onclick;
   $('#app-install').onclick=requestInstall;
-  $('#favorites-only').onchange=e=>{state.favoritesOnly=e.target.checked;renderResults()};
+  $('#favorites-only').onchange=e=>{state.favoritesOnly=e.target.checked;filterResults()};
   $('#export-data').onclick=()=>{
     const blob=new Blob([exportArchive()],{type:'application/json;charset=utf-8'});
     const url=URL.createObjectURL(blob);
