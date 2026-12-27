@@ -221,7 +221,7 @@ async function useCurrentPosition(silent=false) {
   try {
     if (!silent) toast('현재 위치 권한을 확인합니다.');
     setLoader(true,'현재 위치를 확인합니다');
-    const coords=await getCurrentPosition();
+    const coords=await getCurrentPosition().catch(error=>{if(!silent)void import('./location-help-0.4.55.js').then(({showLocationHelp})=>showLocationHelp(navigator.geolocation?error:{reason:'unsupported'},{retry:()=>useCurrentPosition()})).catch(()=>{});throw error});
     $('#location-dialog').open&&$('#location-dialog').close();
     await setLocation({lat:coords.latitude,lon:coords.longitude,name:'내 현재 위치'},{isCurrent:true});
   } catch {
