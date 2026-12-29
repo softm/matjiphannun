@@ -68,7 +68,11 @@ async function createMap() {
     $('#map').innerHTML = `<div class="map-error"><strong>네이버 지도 연결을 확인해 주세요.</strong><span>${safeText(error.message)}</span><span>식당 목록은 계속 이용할 수 있습니다.</span></div>`;
   }
 }
-function mapCoveredHeight() { return innerWidth<=850 ? ($('#detail-dialog').open?$('#detail-dialog'):$('#sheet')).getBoundingClientRect().height : 0; }
+function mapCoveredHeight() {
+  if(innerWidth>850)return 0;
+  const rect=($('#detail-dialog').open?$('#detail-dialog'):$('#sheet')).getBoundingClientRect();
+  return Math.max(0,Math.min(rect.height,innerHeight-rect.top));
+}
 function placeOriginMarker() { state.map?.origin(state.location,state.location.name); }
 function renderMarkers() { state.map?.render(state.ranked,state.selectedId,safeText); }
 function renderInsight() {
@@ -120,7 +124,16 @@ function selectListRow(id){
   $('#restaurant-list').querySelectorAll('[data-open]').forEach(row=>{const active=row.dataset.open===id;row.classList.toggle('is-selected',active);row.setAttribute('aria-pressed',String(active));});
   renderMarkers();
 }
-function activateListRow(id){if(state.selectedId===id)openDetail(id);else selectListRow(id);}
+function activateListRow(id){
+  if(state.selectedId===id){openDetail(id);return}
+  cancelRestaurantFit();
+  selectListRow(id);
+  // Only explicit selections change the center. Scrolling highlights a row without moving the map.
+  const place=state.ranked.find(p=>p.id===id);
+  if(place&&Number.isFinite(place.lat)&&Number.isFinite(place.lon)){
+    requestAnimationFrame(()=>{if(state.selectedId===id)state.map?.center(place,mapCoveredHeight())});
+  }
+}
 let rankingRevision=0;
 let restaurantFit, fitRequested=false;
 function cancelRestaurantFit(){
