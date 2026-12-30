@@ -9,7 +9,7 @@ if out.exists():
    if attempt==3:raise
    time.sleep(0.1)
 out.mkdir()
-for name in ['shell-update-0.4.57.js','index.html','data-status.html','privacy.html','styles.css','app.js','region-fallback-0.4.56.js','location-help-0.4.55.js','config.js','sw.js','manifest.webmanifest','lib','assets','data']:
+for name in ['required-filter-0.4.64.js','shell-update-0.4.57.js','index.html','data-status.html','privacy.html','styles.css','app.js','region-fallback-0.4.56.js','location-help-0.4.55.js','config.js','sw.js','manifest.webmanifest','lib','assets','data']:
  p=root/name
  if p.is_dir():shutil.copytree(p,out/name)
  else:shutil.copy2(p,out/name)
