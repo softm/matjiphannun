@@ -20,7 +20,25 @@ const state = {
   stale: false, search: '', requestNumber: 0, detail: null, enrichmentAvailable: true,
 };
 let loadAbort = null;
-let viewportTimer,viewportKey;
+let viewportTimer,viewportKey,loadedBounds,filterBounds;
+let radiusActive=false;
+function freezeSearchArea(){
+  clearTimeout(viewportTimer);
+  filterBounds??=loadedBounds??state.map?.getViewport();
+}
+function resumeAreaSearch(){
+  filterBounds=null;
+  cancelRestaurantFit();
+}
+async function changeScope(radius){
+  freezeSearchArea();
+  radiusActive=!!radius;
+  state.settings.radius=radius||2400;
+  persist();renderChips();
+  cancelRestaurantFit();
+  fitRequested=true;
+  await loadRestaurants();
+}
 let toastTimer = null;
 let lastKnownError = null;
 let deferredInstallPrompt = null;
@@ -46,7 +64,7 @@ function setLoader(visible, message) {
 function renderChips() {
   $('#context-chips').innerHTML = Object.entries(CONTEXTS).map(([key,value]) => `<button type="button" class="context-chip ${state.settings.context===key?'is-active':''}" data-context="${key}" aria-pressed="${state.settings.context===key}">${safeText(value)}</button>`).join('');
   $('#category-chips').innerHTML = Object.entries(CATEGORIES).map(([key,value]) => `<button type="button" class="category-chip ${state.settings.category===key?'is-active':''}" data-category="${key}" aria-pressed="${state.settings.category===key}">${safeText(value)}</button>`).join('');
-  $('#radius-button').textContent = `반경 ${state.settings.radius / 1000}km⌄`;
+  $('#radius-button').textContent = state.map&&!radiusActive?'지도 영역⌄':`반경 ${state.settings.radius / 1000}km⌄`;
   $('#sort-select').value = state.settings.sort;
 }
 function updateLocationLabel() {
@@ -63,7 +81,11 @@ async function createMap() {
     const mapTypeButton=$('#map-type-toggle'),satellite=state.settings.mapType==='satellite';
     mapTypeButton.classList.toggle('is-satellite',satellite);
     mapTypeButton.title=satellite?'기본지도로 전환':'실사지도로 전환';mapTypeButton.setAttribute('aria-label',mapTypeButton.title);
-    state.map.onViewport=()=>{clearTimeout(viewportTimer);viewportTimer=setTimeout(()=>loadRestaurants(),250);};
+    renderChips();
+    state.map.onViewport=()=>{
+      if(filterBounds||radiusActive)return;
+      clearTimeout(viewportTimer);viewportTimer=setTimeout(()=>loadRestaurants(),250);
+    };
     state.map.center(state.location,mapCoveredHeight()); placeOriginMarker(); renderMarkers();
   } catch(error) {
     $('#map').innerHTML = `<div class="map-error"><strong>네이버 지도 연결을 확인해 주세요.</strong><span>${safeText(error.message)}</span><span>식당 목록은 계속 이용할 수 있습니다.</span></div>`;
@@ -142,15 +164,16 @@ function cancelRestaurantFit(){
   restaurantFit?.cancel();
 }
 function filterResults(){
+  freezeSearchArea();
   cancelRestaurantFit();
   fitRequested=true;
   return renderResults();
 }
-for(const type of ['pointerdown','wheel'])$('#map').addEventListener(type,cancelRestaurantFit,{passive:true});
+for(const type of ['pointerdown','wheel','keydown'])$('#map').addEventListener(type,resumeAreaSearch,{passive:true});
 async function renderResults() {
   if (state.loading) return;
   const revision=++rankingRevision,snapshot=state.places;
-  const options={...state.settings,radius:state.map?Infinity:state.settings.radius,search:state.search,favorites:state.favorites,reviews:state.reviews};
+  const options={...state.settings,radius:state.map&&!radiusActive?Infinity:state.settings.radius,search:state.search,favorites:state.favorites,reviews:state.reviews};
   const origin={...state.location};let ranked;
   const compact=snapshot.map((p,__index)=>({__index,id:p.id,name:p.name,address:p.address,lat:p.lat,lon:p.lon,amenity:p.amenity,category:p.category,phone:!!p.phone,website:!!p.website,hours:!!p.hours,hygiene:!!p.hygiene}));
   const job=workerTask('rank',[compact,origin,options]);
@@ -160,6 +183,7 @@ async function renderResults() {
   state.ranked=state.favoritesOnly ? ranked.filter(p=>state.favorites[p.id]) : ranked;
   if(fitRequested && state.map){
     fitRequested=false;
+    freezeSearchArea();
     const host=$('#map');
     restaurantFit??=createResultFit(host,({center,zoom})=>{
       state.map.map.setZoom(zoom);
@@ -181,9 +205,10 @@ async function renderResults() {
   renderMarkers();
 }
 async function loadRestaurants() {
-  const bounds=state.map?.getViewport();
+  const bounds=radiusActive?null:filterBounds??state.map?.getViewport();
+  if(bounds)loadedBounds=bounds;
   const key=bounds?JSON.stringify(bounds):null;
-  if(key&&key===viewportKey&&state.places.length)return;
+  if(key&&key===viewportKey&&state.places.length)return renderResults();
   viewportKey=key;
   loadAbort?.abort(); loadAbort=new AbortController();
   const request=++state.requestNumber;
@@ -209,6 +234,7 @@ async function loadRestaurants() {
   }
 }
 async function setLocation(location,{isCurrent=false,suppressReverse=false,fromRecovery=false}={}) {
+  resumeAreaSearch();loadedBounds=null;
   if(!fromRecovery&& !isCurrent &&location.name!=='공유받은 식당 주변'){
     restaurantRegion.cancel();
     restaurantRegion.remember({lat:location.lat,lng:location.lon,name:location.name,zoom:14});
@@ -406,8 +432,9 @@ function bindEvents(){
     state.settings.category=btn.dataset.category;persist();renderChips();filterResults();
   });
   $('#radius-button').onclick=async()=>{
-    const choices=[1000,2400,5000];let index=choices.indexOf(state.settings.radius);index=(index+1)%choices.length;
-    state.settings.radius=choices[index];persist();renderChips();await loadRestaurants();
+    const choices=state.map?[0,1000,2400,5000]:[1000,2400,5000];
+    const index=choices.indexOf(state.map&&!radiusActive?0:state.settings.radius);
+    await changeScope(choices[(index+1)%choices.length]);
   };
   $('#sort-select').onchange=e=>{state.settings.sort=e.target.value;persist();renderResults()};
   $('#search-form').onsubmit=e=>{e.preventDefault();state.search=$('#restaurant-search').value.trim();filterResults();if(window.innerWidth<=850)$('#sheet').dataset.level='full'};
@@ -539,16 +566,16 @@ boot().catch(err=>{console.error(err);setLoader(false);toast('앱 초기화에 �
 const diningFilter=mountHannunFilter({host:$('#category-chips').parentElement,title:'맛집 필터',
  fields:[
   {key:'category',label:'업종',initial:'all',options:Object.entries(CATEGORIES)},
-  {key:'radius',label:'검색 반경',initial:'2400',options:[['1000','1 km'],['2400','2.4 km'],['5000','5 km']]},
+  {key:'radius',label:'검색 반경',initial:'',options:()=>[...(state.map?[['','지도 영역']]:[]),['1000','1 km'],['2400','2.4 km'],['5000','5 km']]},
   {key:'saved',label:'즐겨찾기',options:[['','전체'],['yes','즐겨찾기만']]}
  ],
- read:()=>({...state.settings,saved:state.favoritesOnly?'yes':''}),
+ read:()=>({...state.settings,radius:state.map&&!radiusActive?'':String(state.settings.radius),saved:state.favoritesOnly?'yes':''}),
  apply:({category,radius,saved})=>{
-  const changed=Number(radius)!==state.settings.radius;
-  state.settings.category=category;state.settings.radius=Number(radius);
+  const changed=Number(radius)!==(state.map&&!radiusActive?0:state.settings.radius);
+  state.settings.category=category;
   $('#favorites-only').checked=state.favoritesOnly=saved==='yes';
-  persist();renderChips();
-  if(changed)loadRestaurants();else filterResults();
+  if(changed)void changeScope(Number(radius));
+  else {persist();renderChips();filterResults()}
  }
 });
 $('#category-chips').before(diningFilter.entry);
