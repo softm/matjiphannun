@@ -16,3 +16,14 @@ jobs:
           node --input-type=module --check < required-filter-0.4.64.js
           grep -Fq 'required-filter-0.4.64.js' app.js
           grep -Fq 'mountHannunFilter(' app.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check search bounds, domain logic and deployment
+        run: |
+          node --input-type=module --check < app.js
+          node checks/filter-area.mjs
+          npm test
+          python3 -m unittest discover -s tests -p 'test_*.py'
+          python3 scripts/build_static.py
+          cmp required-filter-0.4.64.js dist/required-filter-0.4.64.js
