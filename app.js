@@ -1,3 +1,4 @@
+import {mountHannunFilter} from './required-filter-0.4.64.js';
 import {createRegionFallback} from './region-fallback-0.4.56.js';
 import {createResultFit} from './lib/explore-0.4.47.js';
 import {openLinkActions} from './lib/link-actions-0.4.46.js';
@@ -534,3 +535,22 @@ window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();def
 window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;updateInstallEntry();toast('맛집한눈이 설치되었습니다.')});
 boot().catch(err=>{console.error(err);setLoader(false);toast('앱 초기화에 실패했습니다. 페이지를 새로고침해 주세요.')});
 
+
+const diningFilter=mountHannunFilter({host:$('#category-chips').parentElement,title:'맛집 필터',
+ fields:[
+  {key:'category',label:'업종',initial:'all',options:Object.entries(CATEGORIES)},
+  {key:'radius',label:'검색 반경',initial:'2400',options:[['1000','1 km'],['2400','2.4 km'],['5000','5 km']]},
+  {key:'saved',label:'즐겨찾기',options:[['','전체'],['yes','즐겨찾기만']]}
+ ],
+ read:()=>({...state.settings,saved:state.favoritesOnly?'yes':''}),
+ apply:({category,radius,saved})=>{
+  const changed=Number(radius)!==state.settings.radius;
+  state.settings.category=category;state.settings.radius=Number(radius);
+  $('#favorites-only').checked=state.favoritesOnly=saved==='yes';
+  persist();renderChips();
+  if(changed)loadRestaurants();else filterResults();
+ }
+});
+$('#category-chips').before(diningFilter.entry);
+new MutationObserver(diningFilter.refresh).observe($('#category-chips'),{childList:true});
+$('#favorites-only').addEventListener('change',()=>queueMicrotask(diningFilter.refresh));

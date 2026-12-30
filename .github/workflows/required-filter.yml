@@ -1,0 +1,18 @@
+name: Required filter
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check pinned filter module and application binding
+        run: |
+          # softm/hannun-map-web@56b763efd71a2d4bbcd06838dab6c22425c11c90 src/required-filter.mjs
+          echo 'bd3409d9dc42717693e80f00ef68bc96ce0fa637e2e7f371f494f3738b7257de  required-filter-0.4.64.js' | sha256sum -c -
+          node --input-type=module --check < required-filter-0.4.64.js
+          grep -Fq 'required-filter-0.4.64.js' app.js
+          grep -Fq 'mountHannunFilter(' app.js
